@@ -1,0 +1,1012 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Yatra Saathi — Punjab Demo (All Features + Booking)</title>
+
+  <!-- Tailwind CSS -->
+  <script src="https://cdn.tailwindcss.com"></script>
+
+  <!-- Leaflet (Map) -->
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"/>
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+
+  <style>
+    /* Small custom styles */
+    #map { height: 100%; width: 100%; border-radius: 12px; }
+    .timeline { border-left: 3px solid rgba(37,99,235,0.9); padding-left: 12px; }
+    .stop { margin: 10px 0; display:flex; justify-content:space-between; align-items:center; gap:10px; }
+    .stop .label { font-weight:700; }
+    .stop.reached .label { color:#10b981; }  /* green */
+    .stop.current .label { color:#2563eb; }  /* blue */
+    .stop.upcoming .label { color:#6b7280; } /* gray */
+    .bus-icon {
+      background: linear-gradient(135deg,#06b6d4,#2563eb);
+      color: white;
+      width: 36px;
+      height: 36px;
+      display:flex;
+      align-items:center;
+      justify-content:center;
+      border-radius:10px;
+      font-weight:800;
+      box-shadow: 0 8px 24px rgba(0,0,0,0.18);
+      transform: translate(-18px,-18px);
+    }
+    .hidden { display:none; }
+
+    /* Seat grid styles */
+    .seat {
+      width:44px; height:44px;
+      display:flex; align-items:center; justify-content:center;
+      border-radius:6px; font-weight:600; cursor:pointer; user-select:none;
+      box-shadow: 0 4px 8px rgba(0,0,0,0.06);
+    }
+    .seat.available { background:#ecfdf5; color:#065f46; border:1px solid rgba(6,95,70,0.08); }
+    .seat.sold { background:#fff1f2; color:#9f1239; opacity:0.9; border:1px solid rgba(159,18,57,0.08); cursor:not-allowed; }
+    .seat.selected { background:#eaf2ff; color:#1e3a8a; border:1px solid rgba(30,58,138,0.12); }
+    .seat.small { width:36px; height:36px; font-size:13px; }
+    .seat-label { font-size:11px; margin-top:4px; text-align:center; color:#4b5563; }
+    .seat-grid { display:grid; grid-template-columns: repeat(5, auto); gap:10px; justify-content:center; align-items:center; }
+    .aisle { width:20px; height:1px; }
+    .seat-legend { display:flex; gap:10px; align-items:center; margin-top:10px; }
+    .legend-dot { width:14px; height:14px; border-radius:3px; display:inline-block; }
+  </style>
+</head>
+<body class="bg-gray-50 text-gray-800" 
+  style="background: url('https://images.unsplash.com/photo-1501785888041-af3ef285b470?ixlib=rb-4.0.3&auto=format&fit=crop&w=1920&q=80') 
+         no-repeat center center fixed; 
+         background-size: cover;">
+
+  <!-- Header -->
+  <header class="bg-gradient-to-r from-blue-700 to-cyan-600 text-white">
+    <div class="max-w-6xl mx-auto flex items-center justify-between px-6 py-4">
+      <div class="flex items-center gap-3">
+        <div class="text-2xl font-extrabold select-none">🚌</div>
+        <div>
+          <div class="text-xl font-bold">Yatra Saathi</div>
+          <div class="text-sm opacity-90">Punjab demo — Timeline first, Map on demand</div>
+        </div>
+      </div>
+      <div class="hidden md:flex gap-6 text-sm">
+        <div class="hover:underline cursor-pointer">Home</div>
+        <div class="hover:underline cursor-pointer">Track Bus</div>
+        <div class="hover:underline cursor-pointer">Set Alarm</div>
+      </div>
+    </div>
+  </header>
+
+  <!-- Main -->
+  <main class="max-w-6xl mx-auto p-6">
+    <!-- Search Card -->
+    <section class="bg-white rounded-2xl shadow-lg p-6 mb-6">
+      <div class="md:flex md:items-end md:gap-4">
+        <div class="flex-1 grid grid-cols-1 md:grid-cols-2 gap-3">
+          <div>
+            <label class="text-sm font-semibold text-gray-600 mb-1 block">From</label>
+            <select id="fromSelect" class="p-3 border rounded-lg w-full text-gray-800">
+              <option value="" disabled selected>📍 Select origin</option>
+              <option value="Ludhiana">Ludhiana</option>
+              <option value="Khanna">Khanna</option>
+              <option value="Rajpura">Rajpura</option>
+              <option value="Chandigarh">Chandigarh</option>
+              <option value="Samrala">Samrala</option>
+              <option value="Kharar">Kharar</option>
+            </select>
+          </div>
+          <div>
+            <label class="text-sm font-semibold text-gray-600 mb-1 block">To</label>
+            <select id="toSelect" class="p-3 border rounded-lg w-full text-gray-800">
+              <option value="" disabled selected>🎯 Select destination</option>
+              <option value="Chandigarh">Chandigarh</option>
+              <option value="Ludhiana">Ludhiana</option>
+              <option value="Khanna">Khanna</option>
+              <option value="Rajpura">Rajpura</option>
+              <option value="Samrala">Samrala</option>
+              <option value="Kharar">Kharar</option>
+            </select>
+          </div>
+        </div>
+        <div class="mt-4 md:mt-0 flex gap-3">
+          <button id="searchBtn" class="px-6 py-3 bg-blue-600 text-white rounded-lg shadow hover:bg-blue-700">Search</button>
+          <button id="resetBtn" class="px-4 py-3 bg-gray-100 rounded-lg">Reset</button>
+        </div>
+      </div>
+      <p class="text-xs text-gray-500 mt-3">Tip: Reverse From ↔ To for return buses. Minimum 5 buses shown for every pair.</p>
+    </section>
+
+    <!-- Listing -->
+    <section id="listingSection" class="space-y-4"></section>
+  </main>
+
+  <!-- Booking Modal -->
+  <div id="bookingModal" class="fixed inset-0 bg-black/50 hidden items-center justify-center z-[70]">
+    <div class="bg-white rounded-xl p-5 w-[95%] md:w-96 shadow-xl">
+      <div class="flex items-start justify-between gap-3">
+        <div>
+          <h3 class="text-lg font-bold" id="bkTitle">🎫 Book Seats</h3>
+          <p id="bkBusInfo" class="text-sm text-gray-600 mt-1"></p>
+        </div>
+        <div>
+          <button id="closeBookingBtn" class="px-3 py-1 bg-gray-100 rounded hover:bg-gray-200">Close</button>
+        </div>
+      </div>
+
+      <div class="mt-4">
+        <div id="seatContainer" class="seat-grid"></div>
+        <div class="seat-legend">
+          <div class="flex items-center gap-2"><span class="legend-dot" style="background:#ecfdf5;border:1px solid rgba(6,95,70,0.08)"></span><div class="text-xs text-gray-600">Available ✅</div></div>
+          <div class="flex items-center gap-2"><span class="legend-dot" style="background:#fff1f2;border:1px solid rgba(159,18,57,0.08)"></span><div class="text-xs text-gray-600">Sold ❌</div></div>
+          <div class="flex items-center gap-2"><span class="legend-dot" style="background:#eaf2ff;border:1px solid rgba(30,58,138,0.12)"></span><div class="text-xs text-gray-600">Selected</div></div>
+        </div>
+      </div>
+
+      <div class="mt-4 flex items-center justify-between">
+        <div class="text-sm text-gray-600" id="bkSelectionInfo">Selected: 0</div>
+        <div class="flex gap-2">
+          <button id="bkCancel" class="px-3 py-2 bg-gray-100 rounded">Cancel</button>
+          <button id="bkConfirm" class="px-3 py-2 bg-green-600 text-white rounded">Confirm Booking</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Timeline Overlay (opens first on "Track Live") -->
+  <div id="timelineOverlay" class="fixed inset-0 bg-white hidden z-40 overflow-y-auto">
+    <div class="bg-gradient-to-r from-blue-700 to-cyan-600 text-white px-4 py-3 flex items-center justify-between">
+      <div class="flex items-center gap-3">
+        <button id="closeTimelineBtn" class="px-3 py-1 rounded bg-white/20 hover:bg-white/30">Close</button>
+        <div>
+          <div id="tlBusName" class="font-bold"></div>
+          <div id="tlRoute" class="text-sm opacity-90"></div>
+        </div>
+      </div>
+      <div id="tlCrowd" class="text-sm font-semibold px-3 py-1 rounded-lg bg-white/20"></div>
+    </div>
+
+    <div class="max-w-5xl mx-auto p-6">
+      <!-- Status Row -->
+      <div class="flex flex-wrap items-center gap-3 mb-4">
+        <div id="tlStatus" class="px-3 py-2 rounded-lg text-sm font-semibold bg-green-100 text-green-700">On Time</div>
+        <div id="tlEta" class="text-sm text-gray-600"></div>
+      </div>
+
+      <!-- Timeline -->
+      <div class="bg-white rounded-2xl shadow p-6">
+        <h3 class="text-base font-bold text-gray-700 mb-3">Route Timeline</h3>
+        <div id="tlTimeline" class="timeline"></div>
+
+        <div class="mt-6 flex flex-wrap gap-3">
+          <button id="openMapBtn" class="px-4 py-2 bg-blue-600 text-white rounded-lg shadow hover:bg-blue-700">📍 View Live Map</button>
+          <button id="pauseSimBtn" class="px-4 py-2 bg-amber-400 text-black rounded-lg">Pause</button>
+          <button id="backToListBtn" class="px-4 py-2 bg-gray-100 rounded-lg">Back to List</button>
+        </div>
+
+        <p class="text-xs text-gray-500 mt-4">Demo note: GPS is simulated. Status compares estimated vs scheduled arrival.</p>
+      </div>
+    </div>
+  </div>
+
+  <!-- Map Modal (opens from timeline) -->
+  <div id="mapModal" class="fixed inset-0 bg-black/60 hidden items-center justify-center z-50">
+    <div class="bg-white rounded-2xl shadow-2xl w-[95%] md:w-[92%] h-[90vh] overflow-hidden flex flex-col">
+      <div class="flex items-center justify-between px-4 py-3 border-b">
+        <div class="font-bold" id="mapTitle">Live Map</div>
+        <button id="closeMapBtn" class="px-3 py-1 bg-gray-100 rounded hover:bg-gray-200">Close</button>
+      </div>
+      <div class="flex-1 p-4">
+        <div id="map" class="h-full rounded-lg shadow-inner"></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Alarm Modal (from Bus card) -->
+  <!-- Alarm Modal: Hidden by default -->
+<div id="alarmModal" class="fixed inset-0 bg-black/50 hidden items-center justify-center z-[60]">
+  <div class="bg-white rounded-xl p-5 w-80 shadow-xl">
+    <h3 class="text-lg font-bold">🔔 Set Alarm</h3>
+    <p class="text-sm text-gray-600 mt-2">Notify me before arrival at chosen stop</p>
+    <select id="alarmStopSelect" class="w-full p-2 mt-3 border rounded">
+      <option value="Stop A">Stop A</option>
+      <option value="Stop B">Stop B</option>
+      <option value="Stop C">Stop C</option>
+    </select>
+    <input id="alarmBefore" type="number" placeholder="Minutes before (eg. 5)" class="w-full mt-3 p-2 border rounded" />
+    <div class="flex justify-end gap-3 mt-4">
+      <button id="cancelAlarmBtn" class="px-3 py-2 bg-gray-100 rounded">Cancel</button>
+      <button id="confirmAlarmBtn" class="px-3 py-2 bg-blue-600 text-white rounded">Set</button>
+    </div>
+  </div>
+</div>
+
+<script>
+  const alarmModal = document.getElementById('alarmModal');
+  const cancelAlarmBtn = document.getElementById('cancelAlarmBtn');
+  const confirmAlarmBtn = document.getElementById('confirmAlarmBtn');
+  const alarmStopSelect = document.getElementById('alarmStopSelect');
+  const alarmBefore = document.getElementById('alarmBefore');
+
+  // Function to open modal from any dynamically generated button
+  function openAlarmModal() {
+    alarmModal.classList.remove('hidden');
+    alarmModal.classList.add('flex');
+  }
+
+  // Close Modal
+  cancelAlarmBtn.addEventListener('click', () => {
+    alarmModal.classList.add('hidden');
+    alarmModal.classList.remove('flex');
+  });
+
+  // Confirm Alarm
+  confirmAlarmBtn.addEventListener('click', () => {
+    const stop = alarmStopSelect.value;
+    const minutesBefore = parseInt(alarmBefore.value);
+
+    if (isNaN(minutesBefore) || minutesBefore <= 0) {
+      alert("Please enter valid minutes!");
+      return;
+    }
+
+    alarmModal.classList.add('hidden');
+    alarmModal.classList.remove('flex');
+
+    if (Notification.permission !== "granted") {
+      Notification.requestPermission().then(permission => {
+        if (permission !== "granted") {
+          alert("Notification permission denied!");
+          return;
+        }
+        triggerAlarm(stop, minutesBefore);
+      });
+    } else {
+      triggerAlarm(stop, minutesBefore);
+    }
+  });
+
+  function triggerAlarm(stop, minutesBefore) {
+    new Notification(`Alarm set for ${stop} (${minutesBefore} min before)`);
+
+    setTimeout(() => {
+      new Notification(`Bus traffic me fasi hui hai`);
+    }, 5000);
+
+    setTimeout(() => {
+      new Notification(`Alert: Bus kharab ho gayi hai!`);
+    }, 10000);
+  }
+
+  // Example: dynamically attach modal to a bus list button
+  // Suppose each bus has a button with class 'busSetAlarmBtn'
+  document.addEventListener('click', function(e){
+    if(e.target && e.target.classList.contains('busSetAlarmBtn')){
+      openAlarmModal();
+    }
+  });
+</script>
+
+
+
+  <!-- Alarm Sound -->
+  <audio id="alarmAudio">
+    <source src="https://www.soundjay.com/buttons/sounds/beep-07.mp3" type="audio/mpeg">
+  </audio>
+
+<script>
+/* ===========================
+   Utilities
+   =========================== */
+const nowPlus = (m)=>{ const d=new Date(); d.setMinutes(d.getMinutes()+m); return d; };
+const fmt = (d)=> d.toLocaleTimeString([], {hour:'2-digit', minute:'2-digit'});
+const minsBetween = (a,b)=> Math.round((b-a)/60000);
+const randInt = (a,b)=> Math.floor(Math.random()*(b-a+1))+a;
+const sample = (arr)=> arr[Math.floor(Math.random()*arr.length)];
+const toRad = (v)=> v * Math.PI/180;
+function haversineKm(a,b){
+  const R=6371, dLat=toRad(b.lat-a.lat), dLon=toRad(b.lng-a.lng);
+  const la1=toRad(a.lat), la2=toRad(b.lat);
+  const h = Math.sin(dLat/2)**2 + Math.cos(la1)*Math.cos(la2)*Math.sin(dLon/2)**2;
+  return 2*R*Math.asin(Math.sqrt(h));
+}
+
+/* City coordinates (Punjab demo) */
+const cityCoords = {
+  "Ludhiana":   {lat:30.9010,lng:75.8573},
+  "Khanna":     {lat:30.7056,lng:76.2220},
+  "Rajpura":    {lat:30.4830,lng:76.5930},
+  "Chandigarh": {lat:30.7333,lng:76.7794},
+  "Samrala":    {lat:30.8388,lng:76.1936},
+  "Kharar":     {lat:30.7463,lng:76.6469}
+};
+
+/* Interpolate route points between two coords */
+function straightRoute(a,b,steps=8){
+  const pts=[];
+  for(let i=0;i<steps;i++){
+    const t=i/(steps-1);
+    pts.push([a.lat+(b.lat-a.lat)*t, a.lng+(b.lng-a.lng)*t]);
+  }
+  return pts;
+}
+
+/* ===========================
+   Demo Persistence (in-memory)
+   bookingsMap keeps seat numbers booked by user in session
+   Example: bookingsMap['PUN-101'] = { sold: new Set([13,14]) }
+   =========================== */
+const bookingsMap = {}; // busId -> { sold: Set }
+
+// helper to add booked seats
+function addBookedSeats(busId, seatsArray){
+  if(!bookingsMap[busId]) bookingsMap[busId] = { sold: new Set() };
+  seatsArray.forEach(s=> bookingsMap[busId].sold.add(s));
+}
+
+/* ===========================
+   Base demo buses (few real-ish)
+   =========================== */
+const baseBuses = [
+  {
+    id:"PUN-101", number:"101A", name:"Punjab Express",
+    from:"Ludhiana", to:"Chandigarh",
+    capacity:48, occupancy:12, crowd:"Low", speedKmph:62,
+    stops:[
+      {name:"Ludhiana ISBT", time: nowPlus(-10)},
+      {name:"Khanna",        time: nowPlus(40)},
+      {name:"Rajpura",       time: nowPlus(95)},
+      {name:"Chandigarh ISBT", time: nowPlus(140)}
+    ],
+    route: [[30.9010,75.8573],[30.805,76.00],[30.7056,76.2220],[30.55,76.45],[30.7333,76.7794]]
+  },
+  {
+    id:"PUN-204", number:"204B", name:"Ludhiana Shuttle",
+    from:"Ludhiana", to:"Chandigarh",
+    capacity:48, occupancy:30, crowd:"Medium", speedKmph:55,
+    stops:[
+      {name:"Ludhiana ISBT", time: nowPlus(-5)},
+      {name:"Samrala",       time: nowPlus(35)},
+      {name:"Kharar",        time: nowPlus(95)},
+      {name:"Chandigarh ISBT", time: nowPlus(145)}
+    ],
+    route: [[30.9010,75.8573],[30.78,76.05],[30.62,76.33],[30.7333,76.7794]]
+  },
+  {
+    id:"PUN-310", number:"310C", name:"CityLine",
+    from:"Khanna", to:"Chandigarh",
+    capacity:40, occupancy:34, crowd:"High", speedKmph:50,
+    stops:[
+      {name:"Khanna",          time: nowPlus(5)},
+      {name:"Rajpura",         time: nowPlus(65)},
+      {name:"Chandigarh ISBT", time: nowPlus(120)}
+    ],
+    route: [[30.7056,76.2220],[30.62,76.33],[30.7333,76.7794]]
+  },
+  {
+    id:"PUN-411", number:"411D", name:"GreenLine Express",
+    from:"Ludhiana", to:"Chandigarh",
+    capacity:50, occupancy:28, crowd:"Medium", speedKmph:65,
+    stops:[
+      {name:"Ludhiana ISBT",   time: nowPlus(0)},
+      {name:"Khanna",          time: nowPlus(55)},
+      {name:"Rajpura",         time: nowPlus(110)},
+      {name:"Chandigarh ISBT", time: nowPlus(160)}
+    ],
+    route: [[30.9010,75.8573],[30.82,76.08],[30.63,76.39],[30.7333,76.7794]]
+  },
+  {
+    id:"PUN-505", number:"505E", name:"FastTrack",
+    from:"Ludhiana", to:"Chandigarh",
+    capacity:52, occupancy:10, crowd:"Low", speedKmph:75,
+    stops:[
+      {name:"Ludhiana ISBT",   time: nowPlus(-20)},
+      {name:"Rajpura",         time: nowPlus(40)},
+      {name:"Chandigarh ISBT", time: nowPlus(90)}
+    ],
+    route: [[30.9010,75.8573],[30.68,76.30],[30.7333,76.7794]]
+  },
+  {
+    id:"PUN-606", number:"606F", name:"MetroLink",
+    from:"Ludhiana", to:"Chandigarh",
+    capacity:45, occupancy:22, crowd:"Medium", speedKmph:58,
+    stops:[
+      {name:"Ludhiana ISBT",   time: nowPlus(2)},
+      {name:"Khanna",          time: nowPlus(52)},
+      {name:"Rajpura",         time: nowPlus(108)},
+      {name:"Chandigarh ISBT", time: nowPlus(155)}
+    ],
+    route: [[30.9010,75.8573],[30.745,76.12],[30.64,76.45],[30.7333,76.7794]]
+  }
+];
+
+/* Create reverse bus variant */
+function reverseBus(orig, from, to){
+  const copy = JSON.parse(JSON.stringify(orig));
+  copy.id = orig.id + "-R";
+  copy.number = orig.number + "R";
+  copy.name = orig.name + " (Return)";
+  copy.from = from; copy.to = to;
+  copy.route = orig.route.slice().reverse();
+  const first = orig.stops[0].time, last = orig.stops[orig.stops.length-1].time, total = last-first;
+  copy.stops = orig.stops.slice().reverse().map((s, idx)=>{
+    const origIdx = orig.stops.length-1-idx;
+    const t = orig.stops[origIdx].time;
+    const off = t - first;
+    const newOff = Math.max(0,total-off);
+    return { name: s.name, time: new Date(first.getTime()+newOff) };
+  });
+  return copy;
+}
+
+/* Synthesize demo buses for any pair to ensure minimum 5 */
+function synthesizeBuses(from,to,needed){
+  const a = cityCoords[from], b = cityCoords[to];
+  if(!a || !b) return [];
+  const totalKm = haversineKm(a,b);
+  const estMinutesTotal = Math.max(40, Math.round((totalKm/55)*60)); // 55 km/h avg
+  const baseStart = nowPlus(randInt(-10, 25)); // staggered departures
+
+  const out=[];
+  for(let i=0;i<needed;i++){
+    const id = `DEM-${from.slice(0,3).toUpperCase()}-${to.slice(0,3).toUpperCase()}-${100+i}`;
+    const speed = randInt(50,70);
+    const crowd = sample(["Low","Medium","High"]);
+    const capacity = sample([40,45,48,50,52]);
+    const occupancy = crowd==="High" ? randInt(Math.floor(capacity*0.7), capacity-2)
+                      : crowd==="Medium" ? randInt(Math.floor(capacity*0.4), Math.floor(capacity*0.75))
+                      : randInt(5, Math.floor(capacity*0.35));
+    const route = straightRoute(a,b,randInt(6,9));
+    // 4 stops: From, Stop A, Stop B, To
+    const t0 = new Date(baseStart.getTime() + i*randInt(6,14)*60000);
+    const t1 = new Date(t0.getTime() + Math.round(estMinutesTotal*0.35)*60000);
+    const t2 = new Date(t0.getTime() + Math.round(estMinutesTotal*0.70)*60000);
+    const t3 = new Date(t0.getTime() + estMinutesTotal*60000);
+    const stops = [
+      {name: `${from} ISBT`, time: t0},
+      {name: "Stop A", time: t1},
+      {name: "Stop B", time: t2},
+      {name: `${to} ISBT`, time: t3},
+    ];
+    out.push({
+      id, number: `${randInt(200,899)}X`, name: `${from}-${to} CityLine`,
+      from, to, capacity, occupancy, crowd, speedKmph:speed, stops, route
+    });
+  }
+  return out;
+}
+
+/* Make display buses for a selected pair and ensure at least 5
+   Also apply bookingsMap so occupancy and booked seats match demo bookings */
+function makeDisplayBuses(from,to){
+  let list=[];
+  // direct matches
+  baseBuses.forEach(b=>{ if(b.from===from && b.to===to) list.push(JSON.parse(JSON.stringify(b))); });
+  // reverse matches (create reversed copies)
+  baseBuses.forEach(b=>{ if(b.from===to && b.to===from) list.push(reverseBus(b,from,to)); });
+
+  if(list.length < 5){
+    const synth = synthesizeBuses(from,to, 5 - list.length);
+    list = list.concat(synth);
+  }
+  // Add mild randomized delay status flags
+  list.forEach(bus=>{
+    const delayed = Math.random()<0.35; // ~35% delayed
+    bus._delayMin = delayed ? randInt(4,18) : 0;
+
+    // Apply bookingsMap: booked seats added on top of initial occupancy
+    const extraBookedSet = (bookingsMap[bus.id] && bookingsMap[bus.id].sold) ? bookingsMap[bus.id].sold : new Set();
+    const added = extraBookedSet.size;
+    // total occupancy to display
+    bus._initialOccupancy = bus.occupancy || 0; // keep original initial
+    bus.occupancy = (bus._initialOccupancy + added);
+    // store which seat numbers are extra booked
+    bus._extraBooked = Array.from(extraBookedSet); // numbers
+    // For consistent UI later, create a computed crowd level based on updated occupancy
+    const pct = Math.round((bus.occupancy / bus.capacity) * 100);
+    if(pct >= 70) bus.crowd = "High";
+    else if(pct >= 40) bus.crowd = "Medium";
+    else bus.crowd = "Low";
+  });
+  return list;
+}
+
+/* ===========================
+   Listing UI
+   =========================== */
+const listingSection = document.getElementById('listingSection');
+
+function buildListingUI(from, to){
+  listingSection.innerHTML = '';
+  if(!from || !to){
+    listingSection.innerHTML = `<div class="max-w-3xl mx-auto bg-white p-6 rounded-2xl shadow text-gray-600">
+      Select both From & To to see buses (min 5 per route).
+    </div>`;
+    return;
+  }
+  if(from===to){
+    listingSection.innerHTML = `<div class="max-w-3xl mx-auto bg-white p-6 rounded-2xl shadow text-rose-600">
+      From and To cannot be the same.
+    </div>`;
+    return;
+  }
+
+  const buses = makeDisplayBuses(from, to);
+  buses.forEach(bus=>{
+    const nextDep = bus.stops[0].time;
+    const lastArr = bus.stops[bus.stops.length-1].time;
+    const statusText = bus._delayMin>0 ? `Delayed +${bus._delayMin} min` : 'On Time';
+    const statusCls = bus._delayMin>0 ? 'bg-red-100 text-red-700' : 'bg-green-100 text-green-700';
+    // compute seats available after applied bookings
+    const seatsAvailable = Math.max(0, bus.capacity - (bus.occupancy || 0));
+    const crowdClass = bus.crowd==='High' ? 'text-red-600 bg-red-100'
+                      : bus.crowd==='Medium' ? 'text-yellow-700 bg-yellow-100'
+                      : 'text-green-700 bg-green-100';
+
+    const card = document.createElement('div');
+    card.className = 'max-w-3xl mx-auto bg-white p-5 rounded-2xl shadow-md border';
+    card.innerHTML = `
+      <div class="flex flex-col md:flex-row md:items-start md:justify-between gap-4">
+        <div>
+          <div class="text-lg font-bold text-sky-700">${bus.name} <span class="text-xs text-gray-500 font-medium">(${bus.number} • ${bus.id})</span></div>
+          <div class="text-sm text-gray-600">${bus.from} → ${bus.to}</div>
+          <div class="text-sm text-gray-600 mt-1">⏱ ${fmt(nextDep)} → ${fmt(lastArr)}</div>
+          <div class="mt-2 text-sm">
+            <span class="px-2 py-1 rounded ${statusCls} font-semibold">${statusText}</span>
+            <span class="ml-2 px-2 py-1 rounded ${crowdClass} font-semibold">Crowd: ${bus.crowd}</span>
+            <span class="ml-2 text-gray-600">Seats: ${seatsAvailable}/${bus.capacity}</span>
+          </div>
+        </div>
+        <div class="flex gap-2 items-center">
+          <button class="px-3 py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-700" onclick="openTimeline('${bus.id}')">Track Live</button>
+          <button class="px-3 py-2 bg-amber-400 rounded-lg hover:bg-amber-500" onclick="openAlarm('${bus.id}')">Set Alarm</button>
+          <button class="px-3 py-2 bg-green-600 text-white rounded-lg hover:bg-green-700" onclick="openBooking('${bus.id}')">Book Seat</button>
+        </div>
+      </div>
+
+      <div class="mt-4 text-sm text-gray-600">
+        <div class="timeline-small flex gap-4 items-center overflow-x-auto">
+          ${bus.stops.map((s)=> `
+            <div class="flex items-center gap-2">
+              <div class="w-2 h-2 rounded-full ${s.time <= new Date() ? 'bg-green-500' : 'bg-gray-300'}"></div>
+              <div>${s.name} <span class="text-xs text-gray-500">(${fmt(s.time)})</span></div>
+            </div>
+          `).join('')}
+        </div>
+      </div>
+    `;
+    card.dataset.busid = bus.id;
+    listingSection.appendChild(card);
+  });
+}
+
+/* Search / Reset buttons */
+document.getElementById('searchBtn').addEventListener('click', ()=>{
+  const from = document.getElementById('fromSelect').value;
+  const to   = document.getElementById('toSelect').value;
+  buildListingUI(from,to);
+  // Close overlays if any open
+  closeTimeline();
+  closeMap();
+  closeAlarmModal();
+  closeBooking();
+});
+document.getElementById('resetBtn').addEventListener('click', ()=>{
+  document.getElementById('fromSelect').selectedIndex = 0;
+  document.getElementById('toSelect').selectedIndex = 0;
+  listingSection.innerHTML = '';
+  closeTimeline();
+  closeMap();
+  closeAlarmModal();
+  closeBooking();
+});
+
+/* ===========================
+   Timeline + Map Simulation
+   (unchanged except minor uses)
+   =========================== */
+let timelineBus=null;
+let map=null, routeLine=null, busMarker=null;
+let simTimer=null, simIdx=0, simProg=0;
+let paused=false;
+
+function getBusById(busId){
+  // Try current displayed list first
+  const from = document.getElementById('fromSelect').value;
+  const to = document.getElementById('toSelect').value;
+  let list = [];
+  if(from && to) list = makeDisplayBuses(from,to);
+  let found = list.find(b=>b.id===busId);
+  if(found) return found;
+
+  // Else look in base and reversed (return fresh copy)
+  const base = baseBuses.find(b=>b.id===busId);
+  if(base) return JSON.parse(JSON.stringify(base));
+  if(busId.endsWith('-R')){
+    const origId = busId.replace('-R','');
+    const orig = baseBuses.find(b=> b.id===origId);
+    if(orig){
+      return reverseBus(orig, orig.to, orig.from);
+    }
+  }
+  return null;
+}
+
+function openTimeline(busId){
+  timelineBus = getBusById(busId);
+  if(!timelineBus){ alert('Bus not found'); return; }
+
+  // apply bookingsMap for stops & occupancy consistency (so timeline shows crowd properly)
+  const extraSet = (bookingsMap[timelineBus.id] && bookingsMap[timelineBus.id].sold) ? bookingsMap[timelineBus.id].sold : new Set();
+  timelineBus._initialOccupancy = timelineBus.occupancy || 0;
+  timelineBus.occupancy = timelineBus._initialOccupancy + extraSet.size;
+  const pct = Math.round((timelineBus.occupancy / timelineBus.capacity) * 100);
+  if(pct >= 70) timelineBus.crowd = "High";
+  else if(pct >= 40) timelineBus.crowd = "Medium";
+  else timelineBus.crowd = "Low";
+
+  // Header info
+  document.getElementById('tlBusName').innerText = `${timelineBus.name} (${timelineBus.number})`;
+  document.getElementById('tlRoute').innerText = `${timelineBus.from} → ${timelineBus.to}`;
+  const crowdEl = document.getElementById('tlCrowd');
+  crowdEl.className = 'text-sm font-semibold px-3 py-1 rounded-lg';
+  if(timelineBus.crowd==='Low') crowdEl.classList.add('bg-green-50','text-green-700');
+  else if(timelineBus.crowd==='Medium') crowdEl.classList.add('bg-yellow-50','text-yellow-700');
+  else crowdEl.classList.add('bg-red-50','text-red-700');
+  crowdEl.innerText = `Crowd: ${timelineBus.crowd} • ${timelineBus.occupancy}/${timelineBus.capacity}`;
+
+  // Status calc (rough ETA to last stop)
+  updateStatusDisplay();
+
+  // Timeline body
+  const tl = document.getElementById('tlTimeline');
+  tl.innerHTML = '';
+  timelineBus.stops.forEach((s, idx)=>{
+    const row = document.createElement('div');
+    row.id = `tl-stop-${idx}`;
+    row.className = 'stop upcoming';
+    const delayText = timelineBus._delayMin>0 && idx>0 ? `<span class="text-rose-600 text-xs font-semibold ml-2">+${timelineBus._delayMin} min</span>` : '';
+    row.innerHTML = `
+      <div class="label">${s.name}</div>
+      <div class="text-right">
+        <div class="text-sm font-semibold">${fmt(s.time)} ${delayText}</div>
+      </div>
+    `;
+    tl.appendChild(row);
+  });
+  // initial highlight
+  updateTimelinePosition(timelineBus.route[0]);
+
+  // Show overlay
+  document.getElementById('timelineOverlay').classList.remove('hidden');
+  paused=false;
+  document.getElementById('pauseSimBtn').innerText = 'Pause';
+}
+
+function closeTimeline(){
+  document.getElementById('timelineOverlay').classList.add('hidden');
+  // Note: do not stop sim here; sim runs only in map view
+}
+
+function updateTimelinePosition(currLL){
+  if(!timelineBus) return;
+  // Heuristic: map current position against route index and mark stops
+  timelineBus.stops.forEach((s, idx)=>{
+    const el = document.getElementById(`tl-stop-${idx}`);
+    if(!el) return;
+    const pIdx = Math.min(idx, timelineBus.route.length-1);
+    const routePt = {lat: timelineBus.route[pIdx][0], lng: timelineBus.route[pIdx][1]};
+    const d = haversineKm({lat: currLL[0], lng: currLL[1]}, routePt);
+    if(d < 1.0) el.className='stop current';
+    else if(new Date() >= s.time) el.className='stop reached';
+    else el.className='stop upcoming';
+  });
+}
+
+function updateStatusDisplay(){
+  const pts = timelineBus.route;
+  // Assume current at start for timeline status (map will keep updating later)
+  const pos = {lat: pts[0][0], lng: pts[0][1]};
+  let remKm=0;
+  for(let i=0;i<pts.length-1;i++){
+    remKm += haversineKm({lat:pts[i][0],lng:pts[i][1]},{lat:pts[i+1][0],lng:pts[i+1][1]});
+  }
+  const speed = timelineBus.speedKmph || 55;
+  const estMin = Math.max(1, Math.round((remKm/speed)*60));
+  const scheduledFinal = timelineBus.stops[timelineBus.stops.length-1].time;
+  const estArrival = new Date(Date.now() + estMin*60000 + (timelineBus._delayMin||0)*60000);
+  const diffMin = Math.round((estArrival - scheduledFinal)/60000);
+
+  const badge = document.getElementById('tlStatus');
+  const eta = document.getElementById('tlEta');
+  if(diffMin>0){ badge.innerText = `Delayed by ${diffMin} min`; badge.className='px-3 py-2 rounded-lg text-sm font-semibold bg-red-100 text-red-700'; }
+  else { badge.innerText='On Time'; badge.className='px-3 py-2 rounded-lg text-sm font-semibold bg-green-100 text-green-700'; }
+  eta.innerText = `Est arrival: ${fmt(estArrival)} • Scheduled: ${fmt(scheduledFinal)}`;
+}
+
+/* Map open/close + movement */
+document.getElementById('openMapBtn').addEventListener('click', ()=>{
+  if(!timelineBus){ alert('Select a bus first'); return; }
+  document.getElementById('mapModal').classList.remove('hidden');
+  document.getElementById('mapModal').classList.add('flex');
+  document.getElementById('mapTitle').innerText = `${timelineBus.name} — ${timelineBus.from} → ${timelineBus.to}`;
+
+  // Init or reset map
+  if(map){ map.remove(); map=null; }
+  map = L.map('map', { zoomControl:true }).setView(timelineBus.route[0], 10);
+  L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {maxZoom:19}).addTo(map);
+
+  if(routeLine) routeLine.remove();
+  routeLine = L.polyline(timelineBus.route, { color:'#2563eb', weight:5, opacity:0.9 }).addTo(map);
+  L.marker(timelineBus.route[0]).addTo(map).bindPopup('Start').openPopup();
+  L.marker(timelineBus.route[timelineBus.route.length-1]).addTo(map).bindPopup('End');
+
+  map.fitBounds(routeLine.getBounds(), { padding:[40,40] });
+
+  if(busMarker) busMarker.remove();
+  const icon = L.divIcon({ html:`<div class="bus-icon">🚌</div>`, className:'', iconSize:[36,36] });
+  busMarker = L.marker(timelineBus.route[0], { icon }).addTo(map);
+
+  // Start simulation
+  simIdx=0; simProg=0; paused=false;
+  if(simTimer) clearInterval(simTimer);
+  simTimer = setInterval(simStep, 1500);
+});
+
+document.getElementById('closeMapBtn').addEventListener('click', closeMap);
+function closeMap(){
+  document.getElementById('mapModal').classList.add('hidden');
+  document.getElementById('mapModal').classList.remove('flex');
+  if(simTimer){ clearInterval(simTimer); simTimer=null; }
+}
+
+document.getElementById('closeTimelineBtn').addEventListener('click', closeTimeline);
+document.getElementById('backToListBtn').addEventListener('click', ()=>{
+  closeTimeline(); closeMap();
+});
+
+document.getElementById('pauseSimBtn').addEventListener('click', ()=>{
+  paused=!paused;
+  document.getElementById('pauseSimBtn').innerText = paused ? 'Resume' : 'Pause';
+});
+
+function simStep(){
+  if(!timelineBus || paused) return;
+  const pts = timelineBus.route;
+  if(simIdx >= pts.length - 1){
+    clearInterval(simTimer);
+    return;
+  }
+  const a = { lat: pts[simIdx][0], lng: pts[simIdx][1] };
+  const b = { lat: pts[simIdx+1][0], lng: pts[simIdx+1][1] };
+  const segKm = haversineKm(a,b);
+  const segHours = segKm / (timelineBus.speedKmph || 55);
+  // compress time for demo
+  const segSecondsDemo = Math.max(3, Math.round((segHours*3600)/6));
+  const step = 1 / (segSecondsDemo / 1.5); // 1.5s tick
+  simProg += step;
+  if(simProg >= 1){ simIdx++; simProg=0; }
+  const lat = a.lat + (b.lat - a.lat)*simProg;
+  const lng = a.lng + (b.lng - a.lng)*simProg;
+  if(busMarker) busMarker.setLatLng([lat,lng]);
+  updateTimelinePosition([lat,lng]);
+}
+
+/* ===========================
+   Alarm (from Bus Card)
+   =========================== */
+let alarmBus=null;
+document.getElementById('cancelAlarmBtn').addEventListener('click', closeAlarmModal);
+document.getElementById('confirmAlarmBtn').addEventListener('click', confirmAlarm);
+
+function openAlarm(busId){
+  // Get bus from current display list
+  const from = document.getElementById('fromSelect').value;
+  const to   = document.getElementById('toSelect').value;
+  const list = (from && to) ? makeDisplayBuses(from,to) : [];
+  alarmBus = list.find(b=>b.id===busId);
+  if(!alarmBus) { alert('Bus not found for alarm'); return; }
+
+  const sel = document.getElementById('alarmStopSelect');
+  sel.innerHTML = '';
+  alarmBus.stops.forEach((s, idx)=>{
+    sel.add(new Option(`${s.name} (${fmt(s.time)})`, idx));
+  });
+  document.getElementById('alarmBefore').value = 5;
+  document.getElementById('alarmModal').classList.remove('hidden');
+  document.getElementById('alarmModal').classList.add('flex');
+}
+
+function closeAlarmModal(){
+  document.getElementById('alarmModal').classList.add('hidden');
+  document.getElementById('alarmModal').classList.remove('flex');
+}
+
+function confirmAlarm(){
+  const idx = parseInt(document.getElementById('alarmStopSelect').value,10);
+  const minutesBefore = parseInt(document.getElementById('alarmBefore').value,10);
+  if(isNaN(idx) || isNaN(minutesBefore)){ alert('Select stop and minutes'); return; }
+
+  const stop = alarmBus.stops[idx];
+  const now = new Date();
+  const msUntil = stop.time - now - minutesBefore*60000;
+  if(msUntil <= 0){ alert('Stop already passed or too close'); closeAlarmModal(); return; }
+
+  alert(`Alarm set: ${alarmBus.name} → ${stop.name} (${minutesBefore} min before)`);
+  setTimeout(()=>{
+    try{ document.getElementById('alarmAudio').play(); }catch(e){}
+    alert(`⏰ ${alarmBus.name} approaching ${stop.name}`);
+  }, msUntil);
+
+  closeAlarmModal();
+}
+
+/* ===========================
+   Booking (Seat grid, multi-select)
+   =========================== */
+let bookingBus = null;
+let selectedSeats = new Set();
+
+// Open booking modal for busId
+function openBooking(busId){
+  const from = document.getElementById('fromSelect').value;
+  const to   = document.getElementById('toSelect').value;
+  // Use makeDisplayBuses to get consistent occupancy & extra booked seats applied
+  const list = (from && to) ? makeDisplayBuses(from,to) : [];
+  bookingBus = list.find(b=>b.id===busId);
+
+  // If not in current search (user may have reset), fallback to base
+  if(!bookingBus) bookingBus = getBusById(busId);
+
+  if(!bookingBus){ alert('Bus not found'); return; }
+
+  // Prepare UI
+  document.getElementById('bkTitle').innerText = `🎫 Book Seats — ${bookingBus.name}`;
+  document.getElementById('bkBusInfo').innerText = `${bookingBus.from} → ${bookingBus.to} • Capacity ${bookingBus.capacity} • Occupied ${bookingBus.occupancy}`;
+  selectedSeats = new Set();
+  renderSeatGrid();
+  document.getElementById('bkSelectionInfo').innerText = `Selected: 0`;
+
+  document.getElementById('bookingModal').classList.remove('hidden');
+  document.getElementById('bookingModal').classList.add('flex');
+}
+
+// Close booking UI
+document.getElementById('closeBookingBtn').addEventListener('click', closeBooking);
+document.getElementById('bkCancel').addEventListener('click', closeBooking);
+
+function closeBooking(){
+  document.getElementById('bookingModal').classList.add('hidden');
+  document.getElementById('bookingModal').classList.remove('flex');
+  bookingBus = null;
+  selectedSeats = new Set();
+}
+
+// Render seat grid for bookingBus
+function renderSeatGrid(){
+  if(!bookingBus) return;
+  const container = document.getElementById('seatContainer');
+  container.innerHTML = '';
+  const cap = bookingBus.capacity;
+  const initialOcc = bookingBus._initialOccupancy || 0; // seats sold from original data (numbers 1..initialOcc)
+  const extraBooked = new Set((bookingBus._extraBooked || []).map(n => Number(n)));
+  // seat numbers 1..cap
+  const rows = Math.ceil(cap / 4);
+  // Build grid rows: we will use 5 columns: seat, seat, aisle (empty), seat, seat
+  for(let r=0;r<rows;r++){
+    // left seat 1
+    for(let c=0;c<5;c++){
+      // c==2 is aisle
+      if(c===2){
+        // add small spacer element to keep grid structure
+        const ais = document.createElement('div');
+        ais.className = 'aisle';
+        container.appendChild(ais);
+        continue;
+      }
+      // determine seat index (calculate seat number sequence row-major)
+      // mapping: per row seats order -> left1, left2, right1, right2
+      // seatNumber = r*4 + pos where pos 0..3
+      const pos = (c<2) ? c : c-1; // convert grid col to pos in row
+      const seatNumber = r*4 + pos + 1;
+      if(seatNumber > cap){
+        // empty slot (no seat)
+        const empty = document.createElement('div');
+        empty.style.width = '44px';
+        container.appendChild(empty);
+        continue;
+      }
+      const seat = document.createElement('div');
+      seat.className = 'seat small';
+      seat.dataset.seat = seatNumber;
+      // Determine initial state
+      let state = 'available'; // 'available' | 'sold' | 'selected'
+      if(seatNumber <= initialOcc) state = 'sold'; // initial sold
+      if(extraBooked.has(seatNumber)) state = 'sold'; // already booked in bookingsMap
+      if(selectedSeats.has(seatNumber)) state = 'selected';
+
+      // Apply classes
+      seat.classList.remove('available','sold','selected');
+      seat.classList.add(state);
+      seat.innerText = seatNumber;
+
+      // Click behavior
+      seat.addEventListener('click', (e)=>{
+        onSeatClick(seatNumber);
+      });
+
+      container.appendChild(seat);
+    }
+  }
+
+  // Update info text
+  const availCount = bookingBus.capacity - bookingBus.occupancy;
+  document.getElementById('bkBusInfo').innerText = `${bookingBus.from} → ${bookingBus.to} • Capacity ${bookingBus.capacity} • Seats Available: ${availCount}`;
+}
+
+// Seat click handler (toggle selection only if available)
+function onSeatClick(seatNumber){
+  if(!bookingBus) return;
+  const initialOcc = bookingBus._initialOccupancy || 0;
+  const extraBooked = new Set((bookingBus._extraBooked || []).map(n => Number(n)));
+  // if seat is already sold
+  if(seatNumber <= initialOcc || extraBooked.has(seatNumber)){
+    // can't select sold seat
+    return;
+  }
+  // toggle selection
+  if(selectedSeats.has(seatNumber)) selectedSeats.delete(seatNumber);
+  else selectedSeats.add(seatNumber);
+
+  // Re-render just to update seat classes quickly:
+  // Instead of full render, update DOM nodes directly
+  const allSeats = document.querySelectorAll('#seatContainer .seat');
+  allSeats.forEach(el=>{
+    const sn = Number(el.dataset.seat);
+    el.classList.remove('selected','available');
+    if(sn <= initialOcc || extraBooked.has(sn)) {
+      el.classList.remove('available','selected');
+      el.classList.add('sold');
+      el.style.cursor = 'not-allowed';
+    } else if(selectedSeats.has(sn)){
+      el.classList.add('selected');
+      el.style.cursor = 'pointer';
+    } else {
+      el.classList.add('available');
+      el.style.cursor = 'pointer';
+    }
+  });
+
+  document.getElementById('bkSelectionInfo').innerText = `Selected: ${selectedSeats.size}`;
+}
+
+// Confirm booking: add selected seats to bookingsMap and refresh UI
+document.getElementById('bkConfirm').addEventListener('click', ()=>{
+  if(!bookingBus) return alert('No bus selected');
+  if(selectedSeats.size === 0) return alert('Select at least one available seat.');
+
+  const cap = bookingBus.capacity;
+  const initialOcc = bookingBus._initialOccupancy || 0;
+  const extraBooked = new Set((bookingBus._extraBooked || []).map(n => Number(n)));
+  const availCount = cap - bookingBus.occupancy;
+  if(selectedSeats.size > availCount) return alert('Not enough seats available.');
+
+  // Persist in bookingsMap
+  const busId = bookingBus.id;
+  const seatsToAdd = Array.from(selectedSeats);
+  addBookedSeats(busId, seatsToAdd);
+
+  alert(`✅ Booking confirmed for ${seatsToAdd.length} seat(s): ${seatsToAdd.join(', ')}`);
+  // Close and refresh UI
+  closeBooking();
+  // Re-run search to refresh cards using updated bookingsMap
+  document.getElementById('searchBtn').click();
+});
+
+/* ===========================
+   Initial
+   =========================== */
+// Nothing in listing until user searches
+
+</script>
+</body>
+</html>
